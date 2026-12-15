@@ -1,6 +1,9 @@
-# Runtime dependencies for the Aranet4 -> InfluxDB job.
+# Runtime dependencies for the Aranet4 and Ecowitt collectors on officepi.
 # Versions match what is installed in sensors_env on officepi (Python 3.11).
 aranet4==2.5.1
 bleak==1.1.0
 influxdb_client==1.49.0
 python-dotenv==1.1.1
+# Home Assistant feed for the Ecowitt collector (MQTT discovery). 2.x for the
+# v2 callback API that ecowitt/mqtt.py is written against.
+paho-mqtt==2.2.0
