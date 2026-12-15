@@ -115,7 +115,7 @@ naming the cause. Three choices keep the display honest, all with tests:
   missed runs), so if the job itself dies the entities go `unavailable`
   rather than showing old moisture as current.
 
-Alerting does **not** go through Home Assistant: Big Plant's below-20% push is
+Alerting does **not** go through Home Assistant: the below-20% push is
 a Prometheus rule in observethis (`EcowittPlantThirsty`), fed by the
 textfile metrics below. A broken MQTT feed cannot silence it.
 
@@ -152,9 +152,10 @@ Three invariants are load-bearing and have tests:
 Alerts live in `observethis/config/alert_rules.yml` (`sensors_alerts`), with
 promtool tests in `observethis/config/tests/sensors_test.yml`.
 
-One soil-moisture threshold exists: **`EcowittPlantThirsty`**, Big Plant
-(channel 1) under 20% for 30 minutes, pushed to Greg's phone (2026-12-14,
-set from four months of dry-down history). Little Plant has none yet.
+One soil-moisture threshold exists: **`EcowittPlantThirsty`**, Big Plant or
+Little Plant (channels 1 and 2) under 20% for 30 minutes, pushed to Greg's
+phone; it clears at 22% (2026-12-14, set from four months of dry-down
+history).
 Background: [docs/SOIL_CALIBRATION.md](docs/SOIL_CALIBRATION.md).
 
 ## Tests
