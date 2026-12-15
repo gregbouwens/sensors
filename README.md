@@ -39,6 +39,7 @@ gateway and no database.
 | `ecowitt/sink.py` | InfluxDB write path, N points per run | `influxdb_client` |
 | `ecowitt/homeassistant.py` | Home Assistant discovery + state messages, and the never-fail-the-run publish | stdlib |
 | `ecowitt/mqtt.py` | MQTT publisher with bounded waits | `paho-mqtt` |
+| `deploy/render_env.py` | officepi's `.env`, rendered from `deploy/officepi.env.template` and 1Password, shipped and verified (runs on the Mac) | `python-dotenv` |
 
 A collector supplies four things: a Config, a sensor adapter with `.read()`, a
 sink adapter with `.write(payload)`, and a `TextfilePublisher` that knows its own
@@ -184,6 +185,13 @@ ssh -A officepi 'git -C ~/repos/sensors pull --ff-only'
 ssh officepi 'cd ~/repos/sensors && sensors_env/bin/pip install -r requirements.txt'
 ```
 
+A changed setting or secret is a render, from the Mac (see [Secrets](#secrets)):
+
+```bash
+.venv/bin/python deploy/render_env.py --dry-run
+.venv/bin/python deploy/render_env.py
+```
+
 Verify the deploy landed — a successful pull is not proof the job still runs:
 
 ```bash
@@ -197,18 +205,49 @@ Log rotation: `deploy/logrotate/aranet-logger` — covers both logs.
 
 ## Secrets
 
-`.env` on officepi holds the InfluxDB API token, shared by both collectors, and
-the Mosquitto login for the Home Assistant feed (`ECOWITT_MQTT_PASSWORD`); it is
-gitignored and lives only on that host. See `.env.example` for the full list, and
-note that the **bucket is per-collector** — both jobs read the same file, so a
-single `INFLUX_BUCKET` would put soil readings in with a year of CO2 history.
+officepi's `.env` is **rendered, never edited by hand**.
+`deploy/officepi.env.template` is the whole file: every setting as a plain
+value, every secret as a 1Password reference (`op://vault/item/field`).
+`deploy/render_env.py` runs on the Mac, reads each reference with `op read`,
+and ships the finished file to officepi as mode 600. That is pattern B,
+render-and-ship, of the homelab secrets rule: officepi never gets 1Password
+access, and the collectors never call it, so 1Password is needed only to deploy.
 
-This repo predates the homelab's 1Password render-secrets pattern
-(`observethis/scripts/render-secrets.sh`). Migrating the token to a rendered
-secret is worthwhile but has not been done.
+```bash
+.venv/bin/python deploy/render_env.py --dry-run   # each key: unchanged, changed or added
+.venv/bin/python deploy/render_env.py             # render, ship, read back, verify
+```
+
+`op` asks the 1Password app for approval; `OP_BIN=op-sa` uses the service
+account instead. The script refuses, each with a test:
+
+- to ship a file that would **drop a key** officepi has (how observethis
+  nearly erased its ntfy tunnel token). `--allow-drop KEY` when it is meant to go;
+- to write a secret that python-dotenv and bash would read differently (one
+  holding a `'`, a `\` or a line break), or an empty one;
+- to leave any `op://` reference unrendered;
+- to report success without reading the file back from the Pi and checking
+  its content and its `-rw-------` mode.
+
+It never prints a secret, only whether each one changed, and never puts one
+in a command line: the file travels over ssh's stdin.
+
+- **Rotate a secret:** change it at its source (InfluxDB, the Mosquitto
+  add-on), update its 1Password item, re-run the script.
+- **Change a setting:** edit the template, merge, re-run.
+
+This repo is **public**: anything in the template that is not an `op://`
+reference is published. Note too that the **bucket is per-collector**: both
+jobs read the same file, so a single `INFLUX_BUCKET` would put soil readings
+in with a year of CO2 history.
 
 ## History
 
+- **2026-12-14** — officepi's `.env` is rendered from
+  `deploy/officepi.env.template` and 1Password by `deploy/render_env.py`,
+  replacing the hand-kept file and `.env.example`. Test-first and
+  mutation-checked: 27 mutations of its guards and of the template, each killed
+  by the test named for it.
 - **2026-12-14** — the Ecowitt collector publishes each probe to Home
   Assistant over MQTT discovery (`ecowitt/homeassistant.py`, `ecowitt/mqtt.py`),
   test-first and mutation-checked: 20 mutations of the new guards, each killed by
