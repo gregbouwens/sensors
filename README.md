@@ -11,6 +11,9 @@ Two collectors, both on a 5-minute cron:
 | **Aranet4** | CO2, temperature, humidity, pressure at the office desk | Bluetooth LE | `aranet4` | `aranet_logger.py` |
 | **Ecowitt GW1200B** | soil moisture, soil temperature, EC and battery for each houseplant probe, plus gateway ambient temp/humidity | HTTP, across the VLAN boundary | `sensors` | `ecowitt_logger.py` |
 
+The Ecowitt collector also publishes each probe to **Home Assistant** over MQTT
+(see [Home Assistant](#home-assistant)).
+
 **To query any of it, see [docs/QUERYING.md](docs/QUERYING.md).**
 
 ## Layout
@@ -34,6 +37,8 @@ gateway and no database.
 | `ecowitt/readings.py`, `ecowitt/metrics.py`, … | the gateway's payload parsing and gauges | stdlib |
 | `ecowitt/gateway.py` | the gateway's local HTTP API | stdlib (`urllib`) |
 | `ecowitt/sink.py` | InfluxDB write path, N points per run | `influxdb_client` |
+| `ecowitt/homeassistant.py` | Home Assistant discovery + state messages, and the never-fail-the-run publish | stdlib |
+| `ecowitt/mqtt.py` | MQTT publisher with bounded waits | `paho-mqtt` |
 
 A collector supplies four things: a Config, a sensor adapter with `.read()`, a
 sink adapter with `.write(payload)`, and a `TextfilePublisher` that knows its own
@@ -89,6 +94,31 @@ silent. A threshold rule can only fire on a series that exists.
 Naming the channels (`ECOWITT_CHANNELS=1:Fiddle Leaf Fig,2:Monstera`) makes every
 metric, log line and alert say the plant's name instead of a number.
 
+## Home Assistant
+
+With `ECOWITT_MQTT_HOST` set, every run also publishes to the Mosquitto broker
+add-on on `homeassistant.dbmob.nl:1883`, using Home Assistant's **MQTT
+discovery**. Nothing is configured in Home Assistant by hand: each expected
+probe appears as a device named after its plant, with five sensors
+(`sensor.big_plant_soil_moisture`, `_soil_temperature`, `_soil_conductivity`,
+and the diagnostic `_battery_level` / `_battery_voltage`).
+
+The feed is a display, so it never fails a run: it is published after
+InfluxDB, outside the exit code, and a broker failure is logged as an ERROR
+naming the cause. Three choices keep the display honest, all with tests:
+
+- **Entities are keyed on the channel, not the plant name**, so renaming a
+  plant in `ECOWITT_CHANNELS` relabels the device and keeps its history.
+- **A probe the gateway stopped listing is published offline**, so Home
+  Assistant shows it `unavailable` instead of its last reading forever.
+- **State is not retained and every entity expires after 20 minutes** (four
+  missed runs), so if the job itself dies the entities go `unavailable`
+  rather than showing old moisture as current.
+
+Alerting does **not** go through Home Assistant: Big Plant's below-20% push is
+a Prometheus rule in observethis (`EcowittPlantThirsty`), fed by the
+textfile metrics below. A broken MQTT feed cannot silence it.
+
 ## Monitoring
 
 Health is reported to Prometheus through **node_exporter's textfile collector**.
@@ -122,8 +152,10 @@ Three invariants are load-bearing and have tests:
 Alerts live in `observethis/config/alert_rules.yml` (`sensors_alerts`), with
 promtool tests in `observethis/config/tests/sensors_test.yml`.
 
-**No soil-moisture threshold alert exists yet, on purpose** — see
-[docs/SOIL_CALIBRATION.md](docs/SOIL_CALIBRATION.md).
+One soil-moisture threshold exists: **`EcowittPlantThirsty`**, Big Plant
+(channel 1) under 20% for 30 minutes, pushed to Greg's phone (2026-12-14,
+set from four months of dry-down history). Little Plant has none yet.
+Background: [docs/SOIL_CALIBRATION.md](docs/SOIL_CALIBRATION.md).
 
 ## Tests
 
@@ -165,7 +197,8 @@ Log rotation: `deploy/logrotate/aranet-logger` — covers both logs.
 
 ## Secrets
 
-`.env` on officepi holds the InfluxDB API token, shared by both collectors; it is
+`.env` on officepi holds the InfluxDB API token, shared by both collectors, and
+the Mosquitto login for the Home Assistant feed (`ECOWITT_MQTT_PASSWORD`); it is
 gitignored and lives only on that host. See `.env.example` for the full list, and
 note that the **bucket is per-collector** — both jobs read the same file, so a
 single `INFLUX_BUCKET` would put soil readings in with a year of CO2 history.
@@ -176,6 +209,10 @@ secret is worthwhile but has not been done.
 
 ## History
 
+- **2026-12-14** — the Ecowitt collector publishes each probe to Home
+  Assistant over MQTT discovery (`ecowitt/homeassistant.py`, `ecowitt/mqtt.py`),
+  test-first and mutation-checked: 20 mutations of the new guards, each killed by
+  the test named for it.
 - **2026-08-12** — added the Ecowitt soil collector; extracted `sensorcore` so
   both jobs share one tested core (behaviour equivalence verified byte-for-byte,
   which caught a HELP string the tests did not). Fixed a duplicate-write bug

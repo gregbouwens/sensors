@@ -19,6 +19,7 @@ being alerted on.
 
 from dataclasses import dataclass, field
 
+from ecowitt.mqtt import MqttSettings
 from sensorcore import config as core
 
 ENV_INFLUX_BUCKET = "ECOWITT_INFLUX_BUCKET"
@@ -28,6 +29,17 @@ ENV_LOCATION = "ECOWITT_LOCATION"
 ENV_DEVICE_NAME = "ECOWITT_DEVICE_NAME"
 ENV_LOG_PATH = "ECOWITT_LOG_PATH"
 ENV_TIMEOUT_SECONDS = "ECOWITT_TIMEOUT_SECONDS"
+
+# Home Assistant over MQTT. Optional as a block: no host, no publishing. A host
+# without its login is rejected, because a half-made setting would otherwise
+# publish nothing every five minutes in silence.
+ENV_MQTT_HOST = "ECOWITT_MQTT_HOST"
+ENV_MQTT_PORT = "ECOWITT_MQTT_PORT"
+ENV_MQTT_USERNAME = "ECOWITT_MQTT_USERNAME"
+ENV_MQTT_PASSWORD = "ECOWITT_MQTT_PASSWORD"
+MQTT_LOGIN_SETTINGS = (ENV_MQTT_USERNAME, ENV_MQTT_PASSWORD)
+DEFAULT_MQTT_PORT = 1883
+MQTT_CLIENT_ID_PREFIX = "ecowitt-logger"
 
 REQUIRED_SETTINGS = core.INFLUX_CONNECTION_SETTINGS + (
     ENV_INFLUX_BUCKET,
@@ -106,6 +118,23 @@ def _normalise_url(raw):
     return url
 
 
+def _mqtt_settings(env, *, device_name, timeout_seconds):
+    """MqttSettings when ECOWITT_MQTT_HOST is set, else None (publishing off)."""
+    host = core.optional(env, ENV_MQTT_HOST, None)
+    if host is None:
+        return None
+
+    login = core.require_all(env, MQTT_LOGIN_SETTINGS)
+    return MqttSettings(
+        host=host,
+        port=core.number(env, ENV_MQTT_PORT, DEFAULT_MQTT_PORT, int),
+        username=login[ENV_MQTT_USERNAME],
+        password=login[ENV_MQTT_PASSWORD],
+        client_id=f"{MQTT_CLIENT_ID_PREFIX}-{device_name}",
+        timeout_seconds=timeout_seconds,
+    )
+
+
 @dataclass(frozen=True)
 class Config:
     influx_url: str
@@ -123,6 +152,8 @@ class Config:
     max_retries: int
     retry_delay_seconds: float
     timeout_seconds: float
+    # Home Assistant feed; None when ECOWITT_MQTT_HOST is unset.
+    mqtt: MqttSettings | None = None
 
     @property
     def livedata_url(self):
@@ -135,6 +166,10 @@ class Config:
         env = os.environ if env is None else env
         values = core.require_all(env, REQUIRED_SETTINGS)
         channels, names = _parse_channels(values[ENV_CHANNELS])
+        device_name = core.optional(env, ENV_DEVICE_NAME, DEFAULT_DEVICE_NAME)
+        timeout_seconds = core.number(
+            env, ENV_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS, float
+        )
 
         return cls(
             influx_url=values[core.ENV_INFLUX_URL],
@@ -145,7 +180,7 @@ class Config:
             expected_channels=channels,
             channel_names=names,
             location=values[ENV_LOCATION],
-            device_name=core.optional(env, ENV_DEVICE_NAME, DEFAULT_DEVICE_NAME),
+            device_name=device_name,
             textfile_dir=core.textfile_dir(env),
             log_path=core.optional(
                 env,
@@ -155,7 +190,8 @@ class Config:
             timezone=core.timezone(env),
             max_retries=core.max_retries(env),
             retry_delay_seconds=core.retry_delay_seconds(env),
-            timeout_seconds=core.number(
-                env, ENV_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS, float
+            timeout_seconds=timeout_seconds,
+            mqtt=_mqtt_settings(
+                env, device_name=device_name, timeout_seconds=timeout_seconds
             ),
         )

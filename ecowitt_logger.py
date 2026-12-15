@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entrypoint for the 5-minute Ecowitt -> InfluxDB cron job on officepi.
+"""Entrypoint for the 5-minute Ecowitt -> InfluxDB (+ Home Assistant) cron job on officepi.
 
 Deliberately thin, like aranet_logger.py. Everything worth testing lives in the
 ecowitt and sensorcore packages; this file only wires the real gateway and the
@@ -16,9 +16,11 @@ import time
 
 from dotenv import load_dotenv
 
+from ecowitt import homeassistant
 from ecowitt.config import Config
 from ecowitt.gateway import EcowittGateway
 from ecowitt.metrics import PUBLISHER
+from ecowitt.mqtt import MqttPublisher
 from ecowitt.sink import InfluxSink
 from sensorcore.config import (
     DEFAULT_TEXTFILE_DIR,
@@ -117,6 +119,18 @@ def main():
     )
 
     _log_outcome(logger, outcome)
+
+    # After InfluxDB, and outside the exit code: Home Assistant is a display,
+    # and its broker being down must not turn a recorded reading into a failed
+    # run. homeassistant.publish logs any failure as an ERROR.
+    if config.mqtt is not None:
+        homeassistant.publish(
+            outcome.payload,
+            device_name=config.device_name,
+            publisher=MqttPublisher(config.mqtt),
+            logger=logger,
+        )
+
     return outcome.exit_code
 
 
