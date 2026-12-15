@@ -11,3 +11,6 @@
 pytest==9.1.1
 influxdb_client==1.49.0
 urllib3>=2.0
+# tests/test_ecowitt_mqtt.py checks the real paho client takes the calls the
+# fake stands in for.
+paho-mqtt==2.2.0

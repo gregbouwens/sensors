@@ -135,3 +135,80 @@ def test_the_bucket_is_this_collectors_own_not_the_shared_influx_bucket():
 def test_a_missing_ecowitt_bucket_is_not_silently_inherited():
     with pytest.raises(ConfigError, match="ECOWITT_INFLUX_BUCKET"):
         Config.from_env(env(ECOWITT_INFLUX_BUCKET=None, INFLUX_BUCKET="aranet4"))
+
+
+# ── Home Assistant over MQTT ────────────────────────────────────────────────
+# Optional as a whole: no ECOWITT_MQTT_HOST means no publishing, so a dev box
+# or a fresh officepi keeps collecting. But a host WITHOUT credentials is a
+# half-made setting, and half-made settings fail loudly rather than publish
+# nothing every five minutes.
+
+
+def test_home_assistant_publishing_is_off_when_no_mqtt_host_is_set():
+    config = Config.from_env(env())
+
+    assert config.mqtt is None
+
+
+def test_an_mqtt_host_produces_settings_with_the_default_port():
+    config = Config.from_env(
+        env(
+            ECOWITT_MQTT_HOST="homeassistant.dbmob.nl",
+            ECOWITT_MQTT_USERNAME="ecowitt",
+            ECOWITT_MQTT_PASSWORD="secret",
+        )
+    )
+
+    assert config.mqtt.host == "homeassistant.dbmob.nl"
+    assert config.mqtt.port == 1883
+    assert config.mqtt.username == "ecowitt"
+    assert config.mqtt.password == "secret"
+
+
+def test_the_mqtt_timeout_is_the_collectors_own_bounded_timeout():
+    """One bound for every network call: a hung socket must not run a cron
+    job into the next one."""
+    config = Config.from_env(
+        env(
+            ECOWITT_MQTT_HOST="homeassistant.dbmob.nl",
+            ECOWITT_MQTT_USERNAME="ecowitt",
+            ECOWITT_MQTT_PASSWORD="secret",
+            ECOWITT_TIMEOUT_SECONDS="7",
+        )
+    )
+
+    assert config.mqtt.timeout_seconds == 7.0
+
+
+def test_an_mqtt_port_can_be_overridden():
+    config = Config.from_env(
+        env(
+            ECOWITT_MQTT_HOST="homeassistant.dbmob.nl",
+            ECOWITT_MQTT_PORT="8883",
+            ECOWITT_MQTT_USERNAME="ecowitt",
+            ECOWITT_MQTT_PASSWORD="secret",
+        )
+    )
+
+    assert config.mqtt.port == 8883
+
+
+def test_an_mqtt_host_without_credentials_is_rejected_naming_both_settings():
+    with pytest.raises(ConfigError) as raised:
+        Config.from_env(env(ECOWITT_MQTT_HOST="homeassistant.dbmob.nl"))
+
+    message = str(raised.value)
+    assert "ECOWITT_MQTT_USERNAME" in message
+    assert "ECOWITT_MQTT_PASSWORD" in message
+
+
+def test_the_mqtt_password_is_kept_out_of_the_config_repr():
+    config = Config.from_env(
+        env(
+            ECOWITT_MQTT_HOST="homeassistant.dbmob.nl",
+            ECOWITT_MQTT_USERNAME="ecowitt",
+            ECOWITT_MQTT_PASSWORD="hunter2-mqtt",
+        )
+    )
+
+    assert "hunter2-mqtt" not in repr(config)
