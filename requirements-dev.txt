@@ -14,3 +14,7 @@ urllib3>=2.0
 # tests/test_ecowitt_mqtt.py checks the real paho client takes the calls the
 # fake stands in for.
 paho-mqtt==2.2.0
+# deploy/render_env.py (run on the Mac from this venv) compares officepi's .env
+# as python-dotenv reads it -- the same parser the collectors use -- and
+# tests/test_render_env.py checks the rendered file reads back identically.
+python-dotenv==1.1.1
