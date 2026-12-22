@@ -31,15 +31,18 @@ FAKE_MQTT_USERNAME = "ecowitt"
 # unquoted dotenv value), '$' (interpolation in bash and in double quotes), a
 # double quote, '!' (bash history expansion in interactive shells).
 FAKE_MQTT_PASSWORD = 'fake-mqtt pw#7$HOME"x!'
+FAKE_WU_API_KEY = "fakeWuKey0123456789abcdef0123456"
 
 INFLUX_REF = "op://Homelab/InfluxDB sensors write token/credential"
 MQTT_USERNAME_REF = "op://Homelab/Mosquitto ecowitt/username"
 MQTT_PASSWORD_REF = "op://Homelab/Mosquitto ecowitt/password"
+WU_API_KEY_REF = "op://Homelab/Weather Underground API Key/credential"
 
 FAKE_SECRETS = {
     INFLUX_REF: FAKE_INFLUX_TOKEN,
     MQTT_USERNAME_REF: FAKE_MQTT_USERNAME,
     MQTT_PASSWORD_REF: FAKE_MQTT_PASSWORD,
+    WU_API_KEY_REF: FAKE_WU_API_KEY,
 }
 
 SMALL_TEMPLATE = f"""\
@@ -52,7 +55,8 @@ ECOWITT_MQTT_PASSWORD={MQTT_PASSWORD_REF}
 
 # `op` matches an item title literally and rejects characters it uses as syntax.
 SAFE_REF_SEGMENT = re.compile(r"^[A-Za-z0-9 ._-]+$")
-SECRET_SHAPED_KEY = re.compile(r"(TOKEN|PASSWORD|SECRET)")
+# API_KEY: WU_API_KEY is a secret whose name says none of the other three.
+SECRET_SHAPED_KEY = re.compile(r"(TOKEN|PASSWORD|SECRET|API_KEY)")
 
 
 def fake_reader(secrets=FAKE_SECRETS):
@@ -154,6 +158,32 @@ def test_template_renders_so_bash_and_the_collector_read_identical_values(tmp_pa
     collector = parse(rendered)
     assert collector, "the rendered template parsed to nothing"
     assert bash_values(env_file, collector) == collector
+
+
+def test_template_wu_api_key_is_rendered_from_its_1password_item():
+    """1Password is the only copy of the key; the template holds a reference."""
+    values = dict(
+        re.findall(r"^([A-Z_][A-Z0-9_]*)=(.*)$", render_env.TEMPLATE_PATH.read_text(), re.M)
+    )
+
+    assert values.get("WU_API_KEY") == WU_API_KEY_REF
+
+
+def test_template_rendered_is_a_complete_wunderground_collector_config():
+    """Every setting the Weather Underground collector requires is in the
+    template, so the first render after merge starts it rather than exiting 1."""
+    from wunderground.config import Config
+
+    template = render_env.TEMPLATE_PATH.read_text()
+    secrets = {ref: FAKE_SECRETS.get(ref, "fake-" + ref.rsplit("/", 1)[-1])
+               for ref in re.findall(r"=(op://.*)$", template, re.M)}
+    rendered = parse(render_env.render(template, fake_reader(secrets)))
+
+    config = Config.from_env(rendered)
+
+    assert config.station_ids == ("KWASNOHO283",)
+    assert config.api_key == FAKE_WU_API_KEY
+    assert config.mqtt.host == "homeassistant.dbmob.nl"
 
 
 # ── render() ────────────────────────────────────────────────────────────────
@@ -363,6 +393,7 @@ case "$2" in
   '{INFLUX_REF}')        printf '%s\\n' '{FAKE_INFLUX_TOKEN}' ;;
   '{MQTT_USERNAME_REF}') printf '%s\\n' '{FAKE_MQTT_USERNAME}' ;;
   '{MQTT_PASSWORD_REF}') printf '%s\\n' '{FAKE_MQTT_PASSWORD}' ;;
+  '{WU_API_KEY_REF}')    printf '%s\\n' '{FAKE_WU_API_KEY}' ;;
   *) echo "[ERROR] \\"$2\\" isn't an item in the vault" >&2; exit 1 ;;
 esac
 """)
@@ -395,6 +426,7 @@ def test_script_end_to_end_installs_a_private_env_the_collector_can_read(doubles
     assert values["INFLUXDB_TOKEN"] == FAKE_INFLUX_TOKEN
     assert values["ECOWITT_MQTT_USERNAME"] == FAKE_MQTT_USERNAME
     assert values["ECOWITT_MQTT_PASSWORD"] == FAKE_MQTT_PASSWORD, "op's trailing newline leaked in"
+    assert values["WU_API_KEY"] == FAKE_WU_API_KEY
     assert [p.name for p in env_file.parent.iterdir()] == [".env"], "left a temp file behind"
 
 
@@ -403,7 +435,7 @@ def test_script_end_to_end_never_puts_a_secret_in_a_command_line(doubles):
 
     assert result.returncode == 0, result.stdout + result.stderr
     argv = (doubles["log"] / "ssh-argv").read_text() + (doubles["log"] / "op-argv").read_text()
-    for secret in (FAKE_INFLUX_TOKEN, FAKE_MQTT_PASSWORD):
+    for secret in (FAKE_INFLUX_TOKEN, FAKE_MQTT_PASSWORD, FAKE_WU_API_KEY):
         assert secret not in argv, "a secret was visible in ps"
         assert secret not in result.stdout + result.stderr
 
