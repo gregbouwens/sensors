@@ -2,17 +2,19 @@
 
 Environmental sensor collection for the homelab, running on
 **officepi.dbmob.nl** (Raspberry Pi 3B, Debian 12 aarch64) and writing to
-**InfluxDB on docker20.dbmob.nl:8086** (`influx-homelab`).
+**InfluxDB on docker20.dbmob.nl:8086** (`influx-homelab`) and to Home Assistant.
 
-Two collectors, both on a 5-minute cron:
+Three collectors, all on a 5-minute cron:
 
 | Collector | Reads | Over | Bucket | Entrypoint |
 | --- | --- | --- | --- | --- |
 | **Aranet4** | CO2, temperature, humidity, pressure at the office desk | Bluetooth LE | `aranet4` | `aranet_logger.py` |
 | **Ecowitt GW1200B** | soil moisture, soil temperature, EC and battery for each houseplant probe, plus gateway ambient temp/humidity | HTTP, across the VLAN boundary | `sensors` | `ecowitt_logger.py` |
+| **Weather Underground PWS** | outdoor temperature from a neighbour's personal weather station, for the hummingbird-feeder heat lamp | HTTPS to `api.weather.com` | none: Home Assistant only | `wunderground_logger.py` |
 
 The Ecowitt collector also publishes each probe to **Home Assistant** over MQTT
-(see [Home Assistant](#home-assistant)).
+(see [Home Assistant](#home-assistant)); the Weather Underground collector
+publishes only there (see [Weather Underground](#weather-underground)).
 
 **To query any of it, see [docs/QUERYING.md](docs/QUERYING.md).**
 
@@ -39,6 +41,10 @@ gateway and no database.
 | `ecowitt/gateway.py` | the gateway's local HTTP API | stdlib (`urllib`) |
 | `ecowitt/sink.py` | InfluxDB write path, N points per run | `influxdb_client` |
 | `ecowitt/homeassistant.py` | Home Assistant discovery + state messages, and the never-fail-the-run publish | stdlib |
+| `wunderground/readings.py`, `wunderground/metrics.py`, … | a station's response classified as a usable temperature or a reason why not; its gauges | stdlib |
+| `wunderground/api.py` | the PWS current-observation API, one GET per station, API key redacted from every error | stdlib (`urllib`) |
+| `wunderground/homeassistant.py` | one temperature sensor per station, and the never-fail-the-run publish | stdlib |
+| `wunderground/job.py` | one API call per station → metrics → Home Assistant (no InfluxDB, so not `sensorcore.job`) | stdlib |
 | `deploy/render_env.py` | officepi's `.env`, rendered from `deploy/officepi.env.template` and 1Password, shipped and verified (runs on the Mac) | `python-dotenv` |
 
 A collector supplies four things: a Config, a sensor adapter with `.read()`, a
@@ -120,16 +126,65 @@ Alerting does **not** go through Home Assistant: Big Plant's below-20% push is
 a Prometheus rule in observethis (`EcowittPlantThirsty`), fed by the
 textfile metrics below. A broken MQTT feed cannot silence it.
 
+## Weather Underground
+
+The hummingbird-feeder heat lamp follows the outdoor temperature, taken from a
+neighbour's personal weather station (`KWASNOHO283`). Home Assistant has no
+Weather Underground integration, and the API key belongs in 1Password, not in
+Home Assistant's config. So this collector polls the station from officepi and
+publishes over MQTT discovery, as the Ecowitt feed does. Home Assistant reads
+the result and falls back to met.no when it has no number.
+
+Each run makes **exactly one** request per station in `WU_STATION_IDS` to
+`api.weather.com/v2/pws/observations/current` (Fahrenheit, decimals) and
+publishes each usable temperature to its own sensor:
+
+| Station | Entity | Friendly name |
+| --- | --- | --- |
+| `KWASNOHO283` | `sensor.kwasnoho283_temperature` | Weather station KWASNOHO283 |
+| any other id | `sensor.<id in lower case>_temperature` | Weather station `<ID>` |
+
+The entity id is pinned with `default_entity_id`, and the observation time is
+the `observed_at` attribute. A temperature is published only when it is
+present, passed WU's quality control (`qcStatus` 1; 0 means flagged as possibly
+incorrect, -1 means no check was performed), and is at most 30 minutes old
+(`WU_MAX_OBSERVATION_AGE_SECONDS`). Otherwise **nothing** is published: a 204,
+an empty observation list, a null temperature, failed QC, a stale reading, a
+rejected key (401/403), a rate limit (429). Nothing is coerced to 0. The sensor
+expires to `unavailable` after 20 minutes (four missed runs). There is no
+availability topic, so expiry alone decides.
+
+Exit codes: **0** when WU answered for every station, even if a station had
+nothing usable. That is the station's problem, like a dead Ecowitt probe, and
+shows as `wunderground_station_reporting=0`. **2** when WU could not be asked
+for a station: unreachable, key rejected, rate-limited, or an answer that is
+not the documented shape. **1** for configuration. Home Assistant is published
+to outside the exit code; a broker failure is logged as an ERROR.
+
+**The API key travels in the URL's query string**, which is how WU takes it.
+urllib's exceptions carry that URL, so every API failure is re-raised with
+the key redacted and the original exception chain cut (`from None`). Tests run
+every failure path with doubles that embed the full URL in their errors, plus
+real urllib against a loopback server, and fail if the key reaches a log line,
+an error, a traceback, a metric or an MQTT message.
+
 ## Monitoring
 
 Health is reported to Prometheus through **node_exporter's textfile collector**.
 Each run atomically rewrites its own file in
-`/var/lib/node_exporter/textfile_collector/` — `aranet.prom`, `ecowitt.prom`.
+`/var/lib/node_exporter/textfile_collector/` — `aranet.prom`, `ecowitt.prom`,
+`wunderground.prom`.
 
-Both publish the same run-health metrics under their own prefix:
+All publish the same run-health metrics under their own prefix:
 `{prefix}_run_last_timestamp_seconds`, `_run_last_success_timestamp_seconds`,
 `_run_exit_code` (0 ok · 1 config · 2 sensor · 3 influx), `_run_duration_seconds`,
-`_sensor_read_ok`, `_influx_write_ok`.
+`_sensor_read_ok`, `_influx_write_ok`. The Weather Underground collector writes
+no InfluxDB, so it publishes no `_influx_write_ok`.
+
+Weather Underground adds per-station gauges labelled `station`:
+`wunderground_station_reporting` (1 usable temperature, 0 none, for every
+configured station) and `wunderground_temperature_fahrenheit` (only when
+there is one). No alert rules exist for them yet.
 
 Ecowitt adds per-channel gauges labelled `channel` and `plant`:
 `ecowitt_channel_reporting`, `ecowitt_soil_moisture_percent`,
@@ -197,11 +252,13 @@ Verify the deploy landed — a successful pull is not proof the job still runs:
 ```bash
 ssh officepi 'cd ~/repos/sensors && sensors_env/bin/python3 ecowitt_logger.py; echo "exit=$?"'
 ssh officepi 'cat /var/lib/node_exporter/textfile_collector/ecowitt.prom'
+ssh officepi 'cd ~/repos/sensors && sensors_env/bin/python3 wunderground_logger.py; echo "exit=$?"'
+ssh officepi 'cat /var/lib/node_exporter/textfile_collector/wunderground.prom'
 ```
 
-Cron lines: `deploy/crontab.example` (the two jobs are staggered so they do not
-both wake a Pi 3B on the same minute).
-Log rotation: `deploy/logrotate/aranet-logger` — covers both logs.
+Cron lines: `deploy/crontab.example` (the jobs are staggered so no two of them
+wake a Pi 3B on the same minute).
+Log rotation: `deploy/logrotate/aranet-logger` — covers every log.
 
 ## Secrets
 
@@ -233,16 +290,23 @@ It never prints a secret, only whether each one changed, and never puts one
 in a command line: the file travels over ssh's stdin.
 
 - **Rotate a secret:** change it at its source (InfluxDB, the Mosquitto
-  add-on), update its 1Password item, re-run the script.
+  add-on, the Weather Underground account), update its 1Password item,
+  re-run the script.
 - **Change a setting:** edit the template, merge, re-run.
 
 This repo is **public**: anything in the template that is not an `op://`
-reference is published. Note too that the **bucket is per-collector**: both
-jobs read the same file, so a single `INFLUX_BUCKET` would put soil readings
+reference is published. Note too that the **bucket is per-collector**: every
+job reads the same file, so a single `INFLUX_BUCKET` would put soil readings
 in with a year of CO2 history.
 
 ## History
 
+- **2026-12-21** — added the Weather Underground collector
+  (`wunderground/`, `wunderground_logger.py`): a neighbour's station
+  temperature to Home Assistant for the heat lamp, with the API key rendered
+  from 1Password. `ecowitt/mqtt.py` moved to `sensorcore/mqtt.py` so both
+  feeds share it. Test-first and mutation-checked: 71 mutations of the new
+  guards, each killed by the test named for it.
 - **2026-12-14** — officepi's `.env` is rendered from
   `deploy/officepi.env.template` and 1Password by `deploy/render_env.py`,
   replacing the hand-kept file and `.env.example`. Test-first and
