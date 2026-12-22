@@ -141,10 +141,15 @@ class TextfilePublisher:
         filename: str,
         payload_samples: Callable[[object], list],
         run_help: Mapping[str, str] | None = None,
+        writes_influx: bool = True,
     ):
         self._prefix = prefix
         self._filename = filename
         self._payload_samples = payload_samples
+        # A collector that writes no InfluxDB (one that only feeds Home
+        # Assistant) publishes no influx_write_ok: a gauge reading 1 for a
+        # write that never happened would mislead any alert built on it.
+        self._writes_influx = writes_influx
         # A collector may sharpen the generic run-metric HELP text -- "read the
         # Aranet4 over BLE" says more to whoever is reading a dashboard at 2am
         # than "read the sensor" does. Values only; the metric NAMES are fixed.
@@ -165,8 +170,13 @@ class TextfilePublisher:
             Sample(SUFFIX_RUN_EXIT_CODE, run.exit_code, help_for[SUFFIX_RUN_EXIT_CODE]),
             Sample(SUFFIX_RUN_DURATION, run.duration_seconds, help_for[SUFFIX_RUN_DURATION]),
             Sample(SUFFIX_SENSOR_READ_OK, run.sensor_read_ok, help_for[SUFFIX_SENSOR_READ_OK]),
-            Sample(SUFFIX_INFLUX_WRITE_OK, run.influx_write_ok, help_for[SUFFIX_INFLUX_WRITE_OK]),
         ]
+        if self._writes_influx:
+            samples.append(
+                Sample(
+                    SUFFIX_INFLUX_WRITE_OK, run.influx_write_ok, help_for[SUFFIX_INFLUX_WRITE_OK]
+                )
+            )
         if last_success is not None:
             samples.append(
                 Sample(SUFFIX_LAST_SUCCESS, last_success, help_for[SUFFIX_LAST_SUCCESS])
