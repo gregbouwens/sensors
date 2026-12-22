@@ -20,7 +20,6 @@ from ecowitt import homeassistant
 from ecowitt.config import Config
 from ecowitt.gateway import EcowittGateway
 from ecowitt.metrics import PUBLISHER
-from ecowitt.mqtt import MqttPublisher
 from ecowitt.sink import InfluxSink
 from sensorcore.config import (
     DEFAULT_TEXTFILE_DIR,
@@ -30,6 +29,7 @@ from sensorcore.config import (
 from sensorcore.exit_codes import EXIT_CONFIG_ERROR
 from sensorcore.job import run
 from sensorcore.logging_setup import configure
+from sensorcore.mqtt import MqttPublisher
 from sensorcore.textfile import RunMetrics
 
 RUN_BANNER = "=" * 50

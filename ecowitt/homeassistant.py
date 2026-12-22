@@ -19,14 +19,14 @@ Three choices here are the whole design:
   job itself stops, nothing would ever publish OFFLINE; the entities go
   unavailable on their own instead of showing last week's moisture as current.
 
-The messages are built by pure functions; ecowitt.mqtt does the sending.
+The messages are built by pure functions; sensorcore.mqtt does the sending.
 """
 
 import json
 import re
 from dataclasses import dataclass
 
-from ecowitt.mqtt import MqttPublishError
+from sensorcore.mqtt import MqttMessage, MqttPublishError
 
 DISCOVERY_PREFIX = "homeassistant"
 STATE_TOPIC_ROOT = "ecowitt"
@@ -48,13 +48,6 @@ ENTITY_CATEGORY_DIAGNOSTIC = "diagnostic"
 
 # Home Assistant ignores a discovery topic whose node id has anything else.
 _UNSAFE_NODE_CHARACTERS = re.compile(r"[^a-zA-Z0-9_-]")
-
-
-@dataclass(frozen=True)
-class MqttMessage:
-    topic: str
-    payload: str
-    retain: bool
 
 
 @dataclass(frozen=True)

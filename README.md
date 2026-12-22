@@ -31,6 +31,7 @@ gateway and no database.
 | `sensorcore/job.py` | read → write → publish orchestration | stdlib |
 | `sensorcore/exit_codes.py` | the numeric contract with observethis | stdlib |
 | `sensorcore/logging_setup.py` | local-timezone logging | stdlib |
+| `sensorcore/mqtt.py` | MQTT publisher with bounded waits, shared by every Home Assistant feed | `paho-mqtt` (only when a real client is built) |
 | `aranet/readings.py`, `aranet/metrics.py`, … | the Aranet4's own settings, values and gauges | stdlib |
 | `aranet/sensor.py` | Aranet4 over BLE | `aranet4`, `bleak` |
 | `aranet/sink.py` | InfluxDB write path | `influxdb_client` |
@@ -38,7 +39,6 @@ gateway and no database.
 | `ecowitt/gateway.py` | the gateway's local HTTP API | stdlib (`urllib`) |
 | `ecowitt/sink.py` | InfluxDB write path, N points per run | `influxdb_client` |
 | `ecowitt/homeassistant.py` | Home Assistant discovery + state messages, and the never-fail-the-run publish | stdlib |
-| `ecowitt/mqtt.py` | MQTT publisher with bounded waits | `paho-mqtt` |
 | `deploy/render_env.py` | officepi's `.env`, rendered from `deploy/officepi.env.template` and 1Password, shipped and verified (runs on the Mac) | `python-dotenv` |
 
 A collector supplies four things: a Config, a sensor adapter with `.read()`, a

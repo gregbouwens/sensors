@@ -15,7 +15,7 @@ import pathlib
 import pytest
 
 from ecowitt import homeassistant as ha
-from ecowitt.mqtt import MqttPublishError
+from sensorcore.mqtt import MqttPublishError
 from ecowitt.readings import parse_livedata
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "livedata_two_soil_channels.json"

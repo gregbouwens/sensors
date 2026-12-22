@@ -14,8 +14,7 @@ for messages the broker never accepted.
 
 import pytest
 
-from ecowitt.mqtt import MqttPublisher, MqttPublishError, MqttSettings, paho_client
-from ecowitt.homeassistant import MqttMessage
+from sensorcore.mqtt import MqttMessage, MqttPublisher, MqttPublishError, MqttSettings, paho_client
 
 SETTINGS = MqttSettings(
     host="homeassistant.dbmob.nl",
