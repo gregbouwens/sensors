@@ -55,3 +55,17 @@
     copytruncate
     su greg greg
 }
+
+# The Weather Underground collector logs one line per station per run. Same
+# policy as the others, same reason: this is a Pi SD card.
+/home/greg/repos/sensors/wunderground_logger.log {
+    daily
+    rotate 14
+    maxsize 10M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su greg greg
+}

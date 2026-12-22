@@ -33,3 +33,12 @@
 # in ~70ms, so this run is far quicker than the Bluetooth one.
 
 2-59/5 * * * * cd $HOME/repos/sensors && sensors_env/bin/python3 ecowitt_logger.py >> $HOME/repos/sensors/cron.log 2>&1
+
+# ── Weather Underground PWS -> Home Assistant, every 5 minutes, on officepi ───
+#
+# Offset to minute 4 so no two of the three jobs wake the Pi 3B on the same
+# minute. One HTTPS request per station in WU_STATION_IDS, so 288 a day per
+# station. Home Assistant expires the sensor after four missed runs
+# (wunderground/homeassistant.py assumes this 5-minute cadence).
+
+4-59/5 * * * * cd $HOME/repos/sensors && sensors_env/bin/python3 wunderground_logger.py >> $HOME/repos/sensors/cron.log 2>&1

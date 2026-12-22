@@ -9,10 +9,11 @@ written and tested once:
     logging_setup   local-timezone logging for a cron run
     textfile        node_exporter textfile publishing + run-health invariants
     job             read -> write -> publish orchestration
+    mqtt            Home Assistant feed: one bounded MQTT connection per run
 
 Every module here is stdlib-only, so the whole control flow of any collector is
 testable with nothing but pytest -- no Bluetooth adapter, no weather gateway
-and no InfluxDB.
+and no InfluxDB. (mqtt imports paho-mqtt only when a real client is built.)
 
 A collector supplies four things: a Config with the retry/textfile settings, a
 sensor adapter with `.read()`, a sink adapter with `.write(payload)`, and a

@@ -19,8 +19,8 @@ being alerted on.
 
 from dataclasses import dataclass, field
 
-from ecowitt.mqtt import MqttSettings
 from sensorcore import config as core
+from sensorcore.mqtt import MqttSettings
 
 ENV_INFLUX_BUCKET = "ECOWITT_INFLUX_BUCKET"
 ENV_GATEWAY_URL = "ECOWITT_GATEWAY_URL"

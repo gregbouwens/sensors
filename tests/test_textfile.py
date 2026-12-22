@@ -13,7 +13,9 @@ Aranet4's metrics down alongside the soil probes'.
 import pytest
 
 from sensorcore.textfile import (
+    SUFFIX_INFLUX_WRITE_OK,
     SUFFIX_RUN_EXIT_CODE,
+    SUFFIX_SENSOR_READ_OK,
     RunMetrics,
     Sample,
     TextfilePublisher,
@@ -131,3 +133,35 @@ def test_a_collector_may_sharpen_the_generic_run_metric_help_text():
     )
 
     assert "# HELP probe_sensor_read_ok 1 if the last run reached the gateway over HTTP." in text
+
+
+# ── a collector that writes no InfluxDB ──────────────────────────────────────
+# The Weather Underground collector feeds Home Assistant only. A gauge called
+# influx_write_ok on it would read 1 on every good run for a write that never
+# happened -- a metric that lies to whoever builds an alert on it.
+
+
+def test_textfile_publisher_without_influxdb_omits_influx_write_ok():
+    no_influx = TextfilePublisher(
+        prefix="probe",
+        filename="probe.prom",
+        payload_samples=lambda payload: [],
+        writes_influx=False,
+    )
+
+    text = no_influx.render(
+        RunMetrics(exit_code=0, duration_seconds=1.0, payload=object()), now=1000.0
+    )
+
+    assert f"probe_{SUFFIX_INFLUX_WRITE_OK}" not in text, text
+    assert f"probe_{SUFFIX_RUN_EXIT_CODE} 0" in text, "dropped the run health with it"
+    assert f"probe_{SUFFIX_SENSOR_READ_OK} 1" in text, "dropped the run health with it"
+
+
+def test_textfile_publisher_by_default_still_reports_influx_write_ok():
+    """The Aranet4 and Ecowitt alerts read this gauge; the default keeps it."""
+    text = publisher().render(
+        RunMetrics(exit_code=0, duration_seconds=1.0, payload=object()), now=1000.0
+    )
+
+    assert f"probe_{SUFFIX_INFLUX_WRITE_OK} 1" in text, text

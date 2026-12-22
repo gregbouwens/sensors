@@ -1,7 +1,9 @@
-"""MQTT publishing for the Ecowitt collector: the Home Assistant feed.
+"""MQTT publishing, shared by every collector that feeds Home Assistant.
 
 One short-lived connection per run, like the InfluxDB sink. paho-mqtt is
-asynchronous, which is where the traps are:
+imported only when a real client is built, so importing this module needs
+nothing but the stdlib. paho-mqtt is asynchronous, which is where the traps
+are:
 
 * `connect()` returning means the TCP socket opened, NOT that the broker
   accepted the login. The verdict arrives later, in on_connect. Publishing
@@ -24,6 +26,13 @@ KEEPALIVE_SECONDS = 30
 
 class MqttPublishError(Exception):
     """The broker could not be reached, refused us, or did not acknowledge."""
+
+
+@dataclass(frozen=True)
+class MqttMessage:
+    topic: str
+    payload: str
+    retain: bool
 
 
 @dataclass(frozen=True)
